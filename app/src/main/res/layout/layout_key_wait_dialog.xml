@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="320dp"
+    android:layout_height="wrap_content"
+    android:background="#F515151E"
+    android:elevation="16dp"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:id="@+id/tvWaitTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Ожидание ввода..."
+        android:textColor="#A864FF"
+        android:textSize="17sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/tvWaitSubtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center"
+        android:text="Нажмите любую клавишу на клавиатуре\nили кнопку мыши для привязки"
+        android:textColor="#F4F4F8"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/btnWaitCancel"
+        android:layout_width="140dp"
+        android:layout_height="38dp"
+        android:layout_marginTop="16dp"
+        android:background="#2C2C3E"
+        android:gravity="center"
+        android:text="Отмена"
+        android:textColor="#F4F4F8"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+</LinearLayout>
