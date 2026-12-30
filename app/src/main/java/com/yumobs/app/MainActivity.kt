@@ -24,6 +24,7 @@ import com.yumobs.app.databinding.DialogAppPickerBinding
 import com.yumobs.app.model.AppLog
 import com.yumobs.app.model.ProfileStorage
 import com.yumobs.app.model.SavedGame
+import com.yumobs.app.service.OverlayService
 import com.yumobs.app.ui.AddedGamesAdapter
 import com.yumobs.app.ui.AppPickerAdapter
 import com.yumobs.app.ui.PickerAppInfo
@@ -45,12 +46,12 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        AppLog.log("Shizuku сервис обнаружен")
+        AppLog.log("Shizuku Binder получен! Версия API: ${Shizuku.getVersion()}")
         runOnUiThread { updateStatuses() }
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
-        AppLog.log("Shizuku сервис отключён")
+        AppLog.log("Shizuku Binder отключён")
         runOnUiThread { updateStatuses() }
     }
 
@@ -72,10 +73,12 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         inputManager = getSystemService(Context.INPUT_SERVICE) as InputManager
         inputManager.registerInputDeviceListener(this, null)
 
-        Shizuku.addBinderReceivedListener(binderReceivedListener)
+        // Sticky-слушатель ловит Shizuku даже если он ответил до загрузки экрана
+        Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
         Shizuku.addRequestPermissionResultListener(permissionResultListener)
 
+        logShizukuDiagnostics()
         setupGamesGrid()
         setupClicks()
         requestNotificationPermissionIfNeeded()
@@ -96,6 +99,16 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         executor.shutdown()
     }
 
+    private fun logShizukuDiagnostics() {
+        val shizukuInstalled = try {
+            packageManager.getPackageInfo(SHIZUKU_PKG, 0)
+            true
+        } catch (_: Exception) {
+            false
+        }
+        AppLog.log("Shizuku установлен: $shizukuInstalled, pingBinder: ${Shizuku.pingBinder()}")
+    }
+
     private fun setupGamesGrid() {
         savedGames.clear()
         savedGames.addAll(ProfileStorage.getSavedGames(this))
@@ -112,7 +125,6 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             onAddClick = { openAppPickerDialog() }
         )
 
-        // 4 колонки идеально подходят для горизонтального экрана Xiaomi Pad 7
         binding.rvGames.layoutManager = GridLayoutManager(this, 4)
         binding.rvGames.adapter = gamesAdapter
         gamesAdapter.submitList(savedGames)
@@ -120,14 +132,22 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun setupClicks() {
         binding.cardShizuku.setOnClickListener {
+            logShizukuDiagnostics()
             if (!Shizuku.pingBinder()) {
                 val launchShizuku = packageManager.getLaunchIntentForPackage(SHIZUKU_PKG)
-                if (launchShizuku != null) {
-                    Toast.makeText(this, "Запусти Shizuku и включи его по Wi-Fi отладке", Toast.LENGTH_LONG).show()
-                    startActivity(launchShizuku)
-                } else {
-                    Toast.makeText(this, "Установи Shizuku из Google Play или GitHub", Toast.LENGTH_LONG).show()
-                }
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Shizuku не отвечает")
+                    .setMessage(
+                        "Если Shizuku у тебя уже запущен по Wi-Fi отладке:\n" +
+                        "1. Открой Shizuku → «Авторизованные приложения».\n" +
+                        "2. Полностью закрой yumobs из списка недавних окон и открой снова (на Xiaomi это нужно после старта Shizuku)."
+                    )
+                    .setPositiveButton("Открыть Shizuku") { _, _ ->
+                        if (launchShizuku != null) startActivity(launchShizuku)
+                        else Toast.makeText(this, "Shizuku не найден", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Закрыть", null)
+                    .show()
                 return@setOnClickListener
             }
 
@@ -161,7 +181,6 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     private fun updateStatuses() {
-        // Статус Shizuku
         if (!Shizuku.pingBinder()) {
             binding.tvShizukuStatus.text = "Не запущен (нажми)"
             binding.tvShizukuStatus.setTextColor(ContextCompat.getColor(this, R.color.status_err))
@@ -173,7 +192,6 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             binding.tvShizukuStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ok))
         }
 
-        // Статус Overlay
         if (Settings.canDrawOverlays(this)) {
             binding.tvOverlayStatus.text = "Разрешено"
             binding.tvOverlayStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ok))
@@ -226,17 +244,6 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun openAppPickerDialog() {
         val dialogBinding = DialogAppPickerBinding.inflate(layoutInflater)
-        val pickerAdapter = AppPickerAdapter { selected ->
-            if (savedGames.none { it.packageName == selected.packageName }) {
-                savedGames.add(SavedGame(selected.packageName, selected.name))
-                ProfileStorage.saveGames(this, savedGames)
-                gamesAdapter.submitList(savedGames)
-                AppLog.log("Добавлена игра: ${selected.name}")
-            }
-        }
-
-        dialogBinding.rvPickerApps.layoutManager = LinearLayoutManager(this)
-        dialogBinding.rvPickerApps.adapter = pickerAdapter
 
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle("Выбрать игру")
@@ -244,7 +251,6 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             .setNegativeButton("Закрыть", null)
             .create()
 
-        // Переопределяем выбор чтобы диалог сразу закрывался
         val autoCloseAdapter = AppPickerAdapter { selected ->
             if (savedGames.none { it.packageName == selected.packageName }) {
                 savedGames.add(SavedGame(selected.packageName, selected.name))
@@ -256,6 +262,8 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             }
             dialog.dismiss()
         }
+
+        dialogBinding.rvPickerApps.layoutManager = LinearLayoutManager(this)
         dialogBinding.rvPickerApps.adapter = autoCloseAdapter
 
         dialogBinding.etSearchApp.addTextChangedListener(object : TextWatcher {
@@ -268,7 +276,6 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
         dialog.show()
 
-        // Грузим список приложений в фоне
         executor.execute {
             val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)
@@ -303,13 +310,26 @@ class MainActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     private fun launchGame(game: SavedGame) {
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Сначала выдай разрешение «Капсула поверх игр»!", Toast.LENGTH_LONG).show()
+            binding.cardOverlay.performClick()
+            return
+        }
+
         val intent = packageManager.getLaunchIntentForPackage(game.packageName)
         if (intent == null) {
             Toast.makeText(this, "Игра не найдена на устройстве", Toast.LENGTH_SHORT).show()
             return
         }
-        AppLog.log("Запуск игры: ${game.name} (${game.packageName})")
-        // На Этапе 2 здесь также будет запускаться наша плавающая капсула поверх игры!
+
+        // Запускаем плавающую капсулу для этой игры
+        val overlayIntent = Intent(this, OverlayService::class.java).apply {
+            putExtra(OverlayService.EXTRA_PACKAGE_NAME, game.packageName)
+            putExtra(OverlayService.EXTRA_GAME_NAME, game.name)
+        }
+        ContextCompat.startForegroundService(this, overlayIntent)
+
+        AppLog.log("Запуск игры с капсулой: ${game.name}")
         startActivity(intent)
     }
 
