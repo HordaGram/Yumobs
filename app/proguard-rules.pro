@@ -1,0 +1,2 @@
+-keep class com.yumobs.app.** { *; }
+-keep class rikka.shizuku.** { *; }
